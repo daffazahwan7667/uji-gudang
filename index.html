@@ -31,7 +31,7 @@ input:focus,button:focus-visible{outline:3px solid #E0A83A;outline-offset:2px}
 .pesan h1{margin:0 0 4px}
 .pesan p{margin:0}
 .palet{font-size:44px;font-weight:800;letter-spacing:1px;margin:0}
-.kamera{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:1}
+.kamera{position:relative;width:min(100%,46vh);margin:auto;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:1}
 video{width:100%;height:100%;object-fit:cover;display:block}
 .kamera i{position:absolute;inset:16%;border:4px solid #fff;border-radius:16px}
 ul{list-style:none;margin:0;padding:0}
@@ -39,12 +39,17 @@ li{background:#fff;border:1px solid var(--garis);border-radius:10px;padding:12px
 li small{display:block;color:var(--abu);font-size:15px}
 .cap{font-size:15px;font-weight:700;color:var(--hijau);text-align:right}
 .cap.belum{color:#7A4B00}
+#petunjuk{min-height:54px;margin:10px 0 0;font-weight:600;text-align:center}
+#petunjuk.perlu{background:var(--kuning);border-radius:10px;padding:10px 12px}
+.dua{display:flex;gap:12px}
+.dua .t{padding:14px 8px;font-size:19px}
+#flash[aria-pressed=true]{background:#FFD75E;border-color:#8A6400;color:#3D2C00}
 h2{font-size:18px;margin:28px 0 4px}
 </style>
 </head>
 <body>
 <header><b id="namaHp">Uji Pindai Palet</b><button id="keAtur" hidden>Pengaturan</button></header>
-<div class="contoh">Hanya uji coba. Stok tidak berubah.</div>
+<div class="contoh">Hanya uji coba. Stok tidak berubah. Versi 2.</div>
 <main>
 
 <section id="atur" hidden>
@@ -70,9 +75,10 @@ h2{font-size:18px;margin:28px 0 4px}
 <section id="kamera" hidden>
   <h1>Arahkan ke QR palet</h1>
   <div class="kamera"><video id="video" playsinline muted></video><i></i></div>
-  <p class="salah" id="sKamera" role="alert"></p>
+  <p id="petunjuk" role="status"></p>
+  <div class="dua"><button class="t" id="flash" aria-pressed="false" hidden>Nyalakan flash</button>
+  <button class="t" id="batalKamera">Batal</button></div>
   <button class="t" id="ketik2">Ketik nomor palet</button>
-  <button class="t" id="batalKamera">Batal</button>
 </section>
 
 <section id="isi" hidden>
@@ -10287,16 +10293,69 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) kiri
 setInterval(() => { if (belum().length && !document.hidden) kirimSemua(); }, 20000);
 
 /* ---------- Kamera ---------- */
-let aliran = null, putaran = 0;
+let aliran = null, putaran = 0, flashNyala = false, adaFlash = false;
 function tutupKamera() {
   putaran++;
-  if (aliran) aliran.getTracks().forEach(t => t.stop());
+  if (aliran) aliran.getTracks().forEach(t => t.stop());   // flash ikut mati
   aliran = null;
   $('video').srcObject = null;
 }
+function petunjuk(teks, perlu) {
+  if ($('petunjuk').textContent !== teks) $('petunjuk').textContent = teks;
+  $('petunjuk').className = perlu ? 'perlu' : '';
+}
+function gambarFlash() {
+  $('flash').hidden = !adaFlash;
+  $('flash').setAttribute('aria-pressed', flashNyala);
+  $('flash').textContent = flashNyala ? 'Matikan flash' : 'Nyalakan flash';
+}
+async function aturFlash(nyala) {
+  const jalur = aliran && aliran.getVideoTracks()[0];
+  if (!jalur) return;
+  try {
+    await jalur.applyConstraints({ advanced: [{ torch: nyala }] });
+    flashNyala = nyala;                                    // diingat untuk pindai berikutnya
+  } catch (e) {
+    flashNyala = adaFlash = false;
+    petunjuk('Flash tidak bisa dipakai di HP ini.', true);
+  }
+  gambarFlash();
+}
+function cekFlash() {
+  const jalur = aliran && aliran.getVideoTracks()[0];
+  const bisa = !!(jalur && jalur.getCapabilities && jalur.getCapabilities().torch);
+  if (bisa && !adaFlash) { adaFlash = true; gambarFlash(); if (flashNyala) aturFlash(true); }
+}
+/** Terang (0-255) dan ketajaman gambar, dihitung dari bagian tengah. */
+function nilaiGambar(d, L) {
+  const n = 200, awal = (L - n * 2) / 2, abu = new Float32Array(n * n);
+  let jumlah = 0;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = ((awal + y * 2) * L + awal + x * 2) * 4;
+    jumlah += abu[y * n + x] = d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11;
+  }
+  const terang = jumlah / (n * n);
+  let tepi = 0;
+  for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
+    const i = y * n + x;
+    tepi = Math.max(tepi, Math.abs(abu[i] - abu[i + 1]), Math.abs(abu[i] - abu[i + n]));
+  }
+  return { terang, tajam: tepi / Math.max(terang, 12) };    // perubahan paling tegas antar titik
+}
+function pilihPetunjuk(g, lama) {
+  if (g.terang < 45 && !flashNyala) return adaFlash
+    ? 'Terlalu gelap. Nyalakan flash.'
+    : 'Terlalu gelap. Cari tempat yang lebih terang.';
+  if (lama > 10000) return 'QR belum terbaca. Bila labelnya rusak atau kotor, ketik nomor paletnya.';
+  if (g.tajam < 0.04) return 'QR belum terlihat. Arahkan kamera ke label palet.';
+  if (g.tajam < BATAS_TAJAM) return 'Gambar buram. Jauhkan HP sedikit, lalu tahan sebentar.';
+  return 'QR belum terbaca. Pastikan seluruh QR masuk ke kotak putih.';
+}
+const BATAS_TAJAM = 0.33;
 async function bukaKamera() {
   buka('kamera');
-  $('sKamera').textContent = '';
+  petunjuk('Membuka kamera…');
+  adaFlash = false; gambarFlash();
   const ini = ++putaran;
   try {
     const a = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } });
@@ -10306,29 +10365,39 @@ async function bukaKamera() {
     await $('video').play();
   } catch (e) {
     if (ini !== putaran) return;
-    $('sKamera').textContent = e.name === 'NotAllowedError'
+    petunjuk(e.name === 'NotAllowedError'
       ? 'Izin kamera ditolak. Ketuk ikon di kiri alamat web, izinkan Kamera, lalu coba lagi.'
-      : 'Kamera tidak bisa dibuka (' + e.name + '). Ketik saja nomor paletnya.';
+      : 'Kamera tidak bisa dibuka (' + e.name + '). Ketik saja nomor paletnya.', true);
     return;
   }
-  const kanvas = document.createElement('canvas'), k = kanvas.getContext('2d', { willReadFrequently: true });
-  kanvas.width = kanvas.height = 600;
+  petunjuk('Tahan HP sekitar 20 cm dari label.');
+  const L = 600, kanvas = document.createElement('canvas'), k = kanvas.getContext('2d', { willReadFrequently: true });
+  kanvas.width = kanvas.height = L;
+  const mulai = Date.now();
+  let gantiSetelah = mulai + 3000;                          // 3 detik pertama tanpa peringatan
   const cari = () => {
     if (ini !== putaran) return;
     const v = $('video'), s = Math.min(v.videoWidth, v.videoHeight);
     if (s) {
-      k.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, 600, 600);
-      const kode = jsQR(k.getImageData(0, 0, 600, 600).data, 600, 600, { inversionAttempts: 'dontInvert' });
+      if (!adaFlash) cekFlash();
+      k.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, L, L);
+      const d = k.getImageData(0, 0, L, L).data;
+      const kode = jsQR(d, L, L, { inversionAttempts: 'dontInvert' });
       if (kode && kode.data) {
         const p = kode.data.trim().toUpperCase();
         if (/^P-\d{4}$/.test(p)) { if (navigator.vibrate) navigator.vibrate(80); bukaIsi(p); return; }
-        $('sKamera').textContent = 'Ini bukan QR palet. Cari label dengan nomor P-0000.';
+        petunjuk('Ini bukan QR palet. Cari label dengan nomor P-0000.', true);
+        gantiSetelah = Date.now() + 2500;
+      } else if (Date.now() >= gantiSetelah) {
+        petunjuk(pilihPetunjuk(nilaiGambar(d, L), Date.now() - mulai), true);
+        gantiSetelah = Date.now() + 1500;                   // supaya tulisannya sempat dibaca
       }
     }
     setTimeout(cari, 90);
   };
   cari();
 }
+$('flash').onclick = () => aturFlash(!flashNyala);
 
 /* ---------- Isian ---------- */
 let palet = '';
