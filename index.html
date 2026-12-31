@@ -31,25 +31,30 @@ input:focus,button:focus-visible{outline:3px solid #E0A83A;outline-offset:2px}
 .pesan h1{margin:0 0 4px}
 .pesan p{margin:0}
 .palet{font-size:44px;font-weight:800;letter-spacing:1px;margin:0}
-.kamera{position:relative;width:min(100%,46vh);margin:auto;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:1}
+.kamera{position:relative;width:min(100%,40vh);margin:auto;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:3/4}
 video{width:100%;height:100%;object-fit:cover;display:block}
-.kamera i{position:absolute;inset:16%;border:4px solid #fff;border-radius:16px}
+.kamera i{position:absolute;inset:0;margin:auto;width:62%;aspect-ratio:1;border:4px solid #fff;border-radius:16px}
 ul{list-style:none;margin:0;padding:0}
 li{background:#fff;border:1px solid var(--garis);border-radius:10px;padding:12px 14px;margin-top:8px;display:flex;justify-content:space-between;gap:12px;align-items:center}
 li small{display:block;color:var(--abu);font-size:15px}
 .cap{font-size:15px;font-weight:700;color:var(--hijau);text-align:right}
 .cap.belum{color:#7A4B00}
-#petunjuk{min-height:54px;margin:10px 0 0;font-weight:600;text-align:center}
+#petunjuk{min-height:46px;margin:10px 0 0;font-weight:600;text-align:center}
 #petunjuk.perlu{background:var(--kuning);border-radius:10px;padding:10px 12px}
 .dua{display:flex;gap:12px}
 .dua .t{padding:14px 8px;font-size:19px}
+#kamera .t{min-height:54px;padding:12px 8px;font-size:19px;margin-top:10px}
 #flash[aria-pressed=true]{background:#FFD75E;border-color:#8A6400;color:#3D2C00}
+.foto{display:flex;gap:14px;align-items:center;margin-bottom:14px}
+.foto img{width:96px;height:128px;object-fit:cover;border-radius:10px;background:#000}
+.foto b{display:block}
+.foto .t{margin-top:8px;padding:10px 18px;min-height:48px;width:auto;font-size:18px}
 h2{font-size:18px;margin:28px 0 4px}
 </style>
 </head>
 <body>
 <header><b id="namaHp">Uji Pindai Palet</b><button id="keAtur" hidden>Pengaturan</button></header>
-<div class="contoh">Hanya uji coba. Stok tidak berubah. Versi 2.</div>
+<div class="contoh">Hanya uji coba. Stok tidak berubah. Versi 3.</div>
 <main>
 
 <section id="atur" hidden>
@@ -67,21 +72,20 @@ h2{font-size:18px;margin:28px 0 4px}
 
 <section id="awal" hidden>
   <div class="pesan" id="antre" hidden><h1 id="antreJudul"></h1><p id="antreIsi"></p><button class="t" id="kirimUlang">Kirim sekarang</button></div>
-  <button class="t utama besar" id="pindai">Pindai QR palet</button>
-  <button class="t" id="ketik">Ketik nomor palet</button>
+  <button class="t utama besar" id="pindai">Pindai palet</button>
   <div id="riwayat" hidden><h2>Catatan terakhir di HP ini</h2><ul id="daftar"></ul></div>
 </section>
 
 <section id="kamera" hidden>
-  <h1>Arahkan ke QR palet</h1>
   <div class="kamera"><video id="video" playsinline muted></video><i></i></div>
   <p id="petunjuk" role="status"></p>
   <div class="dua"><button class="t" id="flash" aria-pressed="false" hidden>Nyalakan flash</button>
   <button class="t" id="batalKamera">Batal</button></div>
-  <button class="t" id="ketik2">Ketik nomor palet</button>
+  <button class="t" id="ketik">QR tidak terbaca</button>
 </section>
 
 <section id="isi" hidden>
+  <div class="foto" id="kotakFoto"><img id="gFoto" alt="Foto palet"><div><b>Foto sudah diambil</b><button class="t" id="ulang">Ulang</button></div></div>
   <div id="paletPindai"><p class="bantu">Palet</p><p class="palet" id="nPalet"></p></div>
   <div id="paletKetik"><label for="iPalet">Nomor palet</label>
     <input id="iPalet" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="0010">
@@ -10214,11 +10218,28 @@ const baca = (k, bawaan) => { try { return JSON.parse(localStorage.getItem('ujiG
 const tulis = (k, v) => { try { localStorage.setItem('ujiGudang.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } };
 let atur = baca('atur', null);
 let catatan = baca('catatan', []);   // yang belum terkirim selalu disimpan; yang terkirim hanya 10 terakhir
-const belum = () => catatan.filter(c => !c.terkirim);
+const tuntas = c => c.terkirim && c.foto !== 'ada';       // foto: 'ada' = masih di HP, 'terkirim', atau '' = tanpa foto
+const belum = () => catatan.filter(c => !tuntas(c));
 function simpanCatatan() {
   let sisa = 10;
-  catatan = catatan.filter(c => !c.terkirim || sisa-- > 0);
+  catatan = catatan.filter(c => !tuntas(c) || sisa-- > 0);
   return tulis('catatan', catatan);
+}
+
+/* Foto disimpan di IndexedDB karena terlalu besar untuk localStorage. */
+let gudangFoto = null;
+function foto(cara, ...isi) {                              // foto('put', data, nomor) | foto('get', nomor) | foto('delete', nomor)
+  gudangFoto = gudangFoto || new Promise((ya, tidak) => {
+    const r = indexedDB.open('ujiGudang', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('foto');
+    r.onsuccess = () => ya(r.result);
+    r.onerror = () => { gudangFoto = null; tidak(r.error); };
+  });
+  return gudangFoto.then(db => new Promise((ya, tidak) => {
+    const t = db.transaction('foto', cara === 'get' ? 'readonly' : 'readwrite'), r = t.objectStore('foto')[cara](...isi);
+    t.oncomplete = () => ya(r.result);
+    t.onerror = t.onabort = () => tidak(t.error);
+  }));
 }
 
 /* ---------- Layar ---------- */
@@ -10233,7 +10254,7 @@ function gambar() {
   $('namaHp').textContent = atur ? atur.hp : 'Uji Pindai Palet';
   const b = belum();
   $('antre').hidden = !b.length;
-  $('antreJudul').textContent = b.length + ' catatan belum terkirim';
+  $('antreJudul').textContent = b.length + (b.every(c => c.terkirim) ? ' foto' : ' catatan') + ' belum terkirim';
   const gagal = b.find(c => c.pesan);
   $('antreIsi').textContent = gagal ? 'Ditolak: ' + gagal.pesan : 'Aman tersimpan di HP ini. Terkirim sendiri saat ada sinyal dan halaman ini terbuka.';
   $('riwayat').hidden = !catatan.length;
@@ -10243,16 +10264,16 @@ function gambar() {
     kiri.textContent = c.palet + ', jumlah ' + angka(c.jumlah);
     kecil.textContent = new Date(c.waktu).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     kiri.append(kecil);
-    cap.className = 'cap' + (c.terkirim ? '' : ' belum');
-    cap.textContent = c.terkirim ? 'Terkirim' : 'Belum terkirim';
+    cap.className = 'cap' + (tuntas(c) ? '' : ' belum');
+    cap.textContent = tuntas(c) ? 'Terkirim' : c.terkirim ? 'Foto belum' : 'Belum terkirim';
     li.append(kiri, cap);
     return li;
   }));
 }
 
 /* ---------- Pengiriman ---------- */
-async function panggil(alamat, isi) {
-  const batas = new AbortController(), jam = setTimeout(() => batas.abort(), 25000);
+async function panggil(alamat, isi, detik = 25) {
+  const batas = new AbortController(), jam = setTimeout(() => batas.abort(), detik * 1000);
   try {
     const r = await fetch(alamat, isi
       ? { method: 'POST', body: JSON.stringify(isi), signal: batas.signal }  // tanpa header khusus: diterima Apps Script
@@ -10266,16 +10287,33 @@ function kirimSemua() {
   sedangKirim = (async () => {
     await null;  // penanda sedangKirim terpasang dulu, baru pekerjaan dimulai
     try {
-      let c;
       const dilewati = new Set();
-      while (atur && (c = belum().reverse().find(x => !dilewati.has(x.nomor)))) {
+      const berikut = () => {                              // semua catatan dulu, baru foto; yang terlama lebih dulu
+        const b = belum().reverse().filter(x => !dilewati.has(x.nomor));
+        return b.find(x => !x.terkirim) || b[0];
+      };
+      let c;
+      while (atur && (c = berikut())) {
         try {
-          const j = await panggil(atur.alamat, { nomor: c.nomor, palet: c.palet, jumlah: c.jumlah, cara: c.cara, waktu: c.waktu, hp: c.hp, susulan: !!c.susulan });
-          if (j.ok && j.nomor === c.nomor) { c.terkirim = true; delete c.pesan; }
-          else { c.susulan = true; dilewati.add(c.nomor); if (j.cobaLagi) delete c.pesan; else c.pesan = j.pesan || 'jawaban tidak dikenal'; }
+          let isi, kirimFoto = c.terkirim;
+          if (kirimFoto) {
+            const data = await foto('get', c.nomor);
+            if (!data) { c.foto = ''; simpanCatatan(); continue; }
+            isi = { jenis: 'foto', nomor: c.nomor, foto: data.split(',')[1] };
+          } else isi = { nomor: c.nomor, palet: c.palet, jumlah: c.jumlah, cara: c.cara, waktu: c.waktu, hp: c.hp, susulan: !!c.susulan };
+          const j = await panggil(atur.alamat, isi, kirimFoto ? 90 : 25);
+          if (j.ok && j.nomor === c.nomor) {
+            delete c.pesan;
+            if (kirimFoto) { c.foto = 'terkirim'; foto('delete', c.nomor).catch(() => {}); } else c.terkirim = true;
+          } else {
+            dilewati.add(c.nomor);
+            if (!kirimFoto) c.susulan = true;
+            if (j.cobaLagi) delete c.pesan; else c.pesan = j.pesan || 'jawaban tidak dikenal';
+          }
           simpanCatatan();
+          if (!$('hasil').hidden) gambarHasil();
         } catch (e) {
-          belum().forEach(x => { x.susulan = true; });
+          belum().forEach(x => { if (!x.terkirim) x.susulan = true; });
           simpanCatatan();
           break;
         }
@@ -10326,39 +10364,13 @@ function cekFlash() {
   const bisa = !!(jalur && jalur.getCapabilities && jalur.getCapabilities().torch);
   if (bisa && !adaFlash) { adaFlash = true; gambarFlash(); if (flashNyala) aturFlash(true); }
 }
-/** Terang (0-255) dan ketajaman gambar, dihitung dari bagian tengah. */
-function nilaiGambar(d, L) {
-  const n = 200, awal = (L - n * 2) / 2, abu = new Float32Array(n * n);
-  let jumlah = 0;
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const i = ((awal + y * 2) * L + awal + x * 2) * 4;
-    jumlah += abu[y * n + x] = d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11;
-  }
-  const terang = jumlah / (n * n);
-  let tepi = 0;
-  for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
-    const i = y * n + x;
-    tepi = Math.max(tepi, Math.abs(abu[i] - abu[i + 1]), Math.abs(abu[i] - abu[i + n]));
-  }
-  return { terang, tajam: tepi / Math.max(terang, 12) };    // perubahan paling tegas antar titik
-}
-function pilihPetunjuk(g, lama) {
-  if (g.terang < 45 && !flashNyala) return adaFlash
-    ? 'Terlalu gelap. Nyalakan flash.'
-    : 'Terlalu gelap. Cari tempat yang lebih terang.';
-  if (lama > 10000) return 'QR belum terbaca. Bila labelnya rusak atau kotor, ketik nomor paletnya.';
-  if (g.tajam < 0.04) return 'QR belum terlihat. Arahkan kamera ke label palet.';
-  if (g.tajam < BATAS_TAJAM) return 'Gambar buram. Jauhkan HP sedikit, lalu tahan sebentar.';
-  return 'QR belum terbaca. Pastikan seluruh QR masuk ke kotak putih.';
-}
-const BATAS_TAJAM = 0.33;
 async function bukaKamera() {
   buka('kamera');
   petunjuk('Membuka kamera…');
   adaFlash = false; gambarFlash();
   const ini = ++putaran;
   try {
-    const a = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } } });
+    const a = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
     if (ini !== putaran) { a.getTracks().forEach(t => t.stop()); return; }
     aliran = a;
     $('video').srcObject = a;
@@ -10370,39 +10382,50 @@ async function bukaKamera() {
       : 'Kamera tidak bisa dibuka (' + e.name + '). Ketik saja nomor paletnya.', true);
     return;
   }
-  petunjuk('Tahan HP sekitar 20 cm dari label.');
+  petunjuk('Mundur sampai label dan barangnya terlihat.');
   const L = 600, kanvas = document.createElement('canvas'), k = kanvas.getContext('2d', { willReadFrequently: true });
-  kanvas.width = kanvas.height = L;
-  const mulai = Date.now();
-  let gantiSetelah = mulai + 3000;                          // 3 detik pertama tanpa peringatan
+  let gantiSetelah = Date.now() + 4000, dekat = false;
   const cari = () => {
     if (ini !== putaran) return;
-    const v = $('video'), s = Math.min(v.videoWidth, v.videoHeight);
-    if (s) {
+    if (ambilBingkai()) {
       if (!adaFlash) cekFlash();
-      k.drawImage(v, (v.videoWidth - s) / 2, (v.videoHeight - s) / 2, s, s, 0, 0, L, L);
-      const d = k.getImageData(0, 0, L, L).data;
-      const kode = jsQR(d, L, L, { inversionAttempts: 'dontInvert' });
+      // bergantian: seluruh gambar diperkecil, lalu bagian tengah ukuran asli (untuk QR yang jauh)
+      const w = bingkai.width, h = bingkai.height;
+      dekat = !dekat && w > L;
+      kanvas.width = L; kanvas.height = dekat ? L : 800;
+      if (dekat) k.drawImage(bingkai, (w - L) / 2, (h - L) / 2, L, L, 0, 0, L, L);
+      else k.drawImage(bingkai, 0, 0, L, 800);
+      const kode = jsQR(k.getImageData(0, 0, L, kanvas.height).data, L, kanvas.height, { inversionAttempts: 'dontInvert' });
       if (kode && kode.data) {
         const p = kode.data.trim().toUpperCase();
-        if (/^P-\d{4}$/.test(p)) { if (navigator.vibrate) navigator.vibrate(80); bukaIsi(p); return; }
-        petunjuk('Ini bukan QR palet. Cari label dengan nomor P-0000.', true);
+        if (/^P-\d{4}$/.test(p)) { if (navigator.vibrate) navigator.vibrate(80); bukaIsi(p, jadiFoto()); return; }
+        petunjuk('Ini bukan QR palet.', true);
         gantiSetelah = Date.now() + 2500;
-      } else if (Date.now() >= gantiSetelah) {
-        petunjuk(pilihPetunjuk(nilaiGambar(d, L), Date.now() - mulai), true);
-        gantiSetelah = Date.now() + 1500;                   // supaya tulisannya sempat dibaca
-      }
+      } else if (Date.now() >= gantiSetelah) petunjuk('QR belum terbaca', true);
     }
-    setTimeout(cari, 90);
+    setTimeout(cari, 60);
   };
   cari();
 }
+/* Satu gambar kamera, dipotong 3:4 persis seperti yang terlihat di layar. QR dibaca dari gambar ini juga. */
+const bingkai = document.createElement('canvas');
+function ambilBingkai() {
+  const v = $('video'), vw = v.videoWidth, vh = v.videoHeight;
+  if (!aliran || !vw) return false;
+  const w = Math.floor(Math.min(vw, vh * 3 / 4)), h = Math.floor(w * 4 / 3), skala = Math.min(1, 1080 / w);
+  bingkai.width = Math.round(w * skala); bingkai.height = Math.round(h * skala);
+  bingkai.getContext('2d').drawImage(v, (vw - w) / 2, (vh - h) / 2, w, h, 0, 0, bingkai.width, bingkai.height);
+  return true;
+}
+const jadiFoto = () => bingkai.toDataURL('image/jpeg', 0.8);
 $('flash').onclick = () => aturFlash(!flashNyala);
 
 /* ---------- Isian ---------- */
-let palet = '';
-function bukaIsi(p) {
-  palet = p;
+let palet = '', fotoIsi = '';
+function bukaIsi(p, f) {
+  palet = p; fotoIsi = f;
+  $('kotakFoto').hidden = !f;
+  if (f) $('gFoto').src = f;
   $('nPalet').textContent = p;
   $('paletPindai').hidden = !p;
   $('paletKetik').hidden = !!p;
@@ -10425,14 +10448,16 @@ async function simpan() {
   if (!(n > 0)) { $('sIsi').textContent = 'Jumlah belum benar. Tulis tanpa titik, misalnya 1500 atau 1,5.'; $('iJumlah').focus(); return; }
   $('simpan').disabled = true;
   const acak = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
-  terakhir = { nomor: 'c' + Date.now().toString(36) + acak, palet: p, jumlah: n, cara: palet ? 'Pindai' : 'Ketik', waktu: Date.now(), hp: atur.hp };
-  catatan.unshift(terakhir);
-  if (!simpanCatatan()) {
-    catatan.shift(); terakhir = null;
+  const baru = { nomor: 'c' + Date.now().toString(36) + acak, palet: p, jumlah: n, cara: palet ? 'Pindai' : 'Ketik', waktu: Date.now(), hp: atur.hp, foto: fotoIsi ? 'ada' : '' };
+  let aman = true;
+  if (fotoIsi) try { await foto('put', fotoIsi, baru.nomor); } catch (e) { aman = false; }   // foto dulu, baru catatannya
+  if (aman) { catatan.unshift(baru); if (!simpanCatatan()) { catatan.shift(); aman = false; foto('delete', baru.nomor).catch(() => {}); } }
+  if (!aman) {
     $('simpan').disabled = false;
     $('sIsi').textContent = 'Belum tersimpan. Memori HP penuh atau browser memakai mode samaran.';
     return;
   }
+  terakhir = baru;
   terakhir.mengirim = true;
   $('hPalet').textContent = p;
   $('hJumlah').textContent = 'Jumlah ' + angka(n);
@@ -10440,7 +10465,7 @@ async function simpan() {
   gambarHasil();
   const ini = terakhir;
   if (sedangKirim) await sedangKirim;
-  if (!ini.terkirim) await kirimSemua();
+  if (!tuntas(ini)) await kirimSemua();
   delete ini.mengirim;
   simpanCatatan();
   if (!$('hasil').hidden) gambarHasil();
@@ -10448,12 +10473,13 @@ async function simpan() {
 function gambarHasil() {
   const c = terakhir;
   if (!c) return;
-  $('kotakHasil').className = 'pesan' + (c.terkirim ? ' ok' : '');
-  $('hJudul').textContent = c.terkirim ? 'Tersimpan di Sheets' : c.mengirim ? 'Mengirim…' : 'Tersimpan di HP';
-  $('hIsi').textContent = c.terkirim ? 'Catatan sudah masuk.'
-    : c.mengirim ? 'Catatan sudah aman di HP ini.'
-    : c.pesan ? 'Belum masuk ke Sheets. Ditolak: ' + c.pesan
-    : 'Belum masuk ke Sheets. Akan dikirim sendiri saat ada sinyal. Jangan diisi ulang.';
+  const beres = tuntas(c);
+  $('kotakHasil').className = 'pesan' + (beres ? ' ok' : '');
+  $('hJudul').textContent = beres ? 'Tersimpan di Sheets' : c.mengirim ? (c.terkirim ? 'Mengirim foto…' : 'Mengirim…') : c.terkirim ? 'Foto belum terkirim' : 'Tersimpan di HP';
+  $('hIsi').textContent = beres ? (c.foto ? 'Catatan dan foto sudah masuk.' : 'Catatan sudah masuk, tanpa foto.')
+    : c.pesan ? 'Ditolak: ' + c.pesan
+    : c.mengirim ? 'Sudah aman di HP ini.'
+    : 'Akan dikirim sendiri saat ada sinyal. Jangan diisi ulang.';
 }
 
 /* ---------- Pengaturan ---------- */
@@ -10490,14 +10516,15 @@ function bukaAtur() {
 
 $('keAtur').onclick = bukaAtur;
 $('simpanAtur').onclick = simpanAtur;
-$('pindai').onclick = $('lagi').onclick = bukaKamera;
-$('ketik').onclick = $('ketik2').onclick = () => bukaIsi('');
+$('pindai').onclick = $('lagi').onclick = $('ulang').onclick = bukaKamera;
+$('ketik').onclick = () => bukaIsi('', ambilBingkai() ? jadiFoto() : '');
 $('batalAtur').onclick = $('batalKamera').onclick = $('batalIsi').onclick = $('selesai').onclick = () => buka('awal');
 $('simpan').onclick = simpan;
 $('iJumlah').onkeydown = e => { if (e.key === 'Enter') simpan(); };
 $('kirimUlang').onclick = kirimSemua;
 
 catatan.forEach(c => { delete c.mengirim; });
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if (atur) { buka('awal'); kirimSemua(); } else bukaAtur();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
