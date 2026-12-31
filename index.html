@@ -40,6 +40,7 @@ li small{display:block;color:var(--abu);font-size:15px}
 .cap{font-size:15px;font-weight:700;color:var(--hijau);text-align:right}
 .cap.belum{color:#7A4B00}
 #petunjuk{min-height:46px;margin:10px 0 0;font-weight:600;text-align:center}
+#petunjuk.ok{background:#DDEFE2;border-radius:10px;padding:8px 12px;font-size:21px}
 #petunjuk.perlu{background:var(--kuning);border-radius:10px;padding:10px 12px}
 .dua{display:flex;gap:12px}
 .dua .t{padding:14px 8px;font-size:19px}
@@ -54,7 +55,7 @@ h2{font-size:18px;margin:28px 0 4px}
 </head>
 <body>
 <header><b id="namaHp">Uji Pindai Palet</b><button id="keAtur" hidden>Pengaturan</button></header>
-<div class="contoh">Hanya uji coba. Stok tidak berubah. Versi 3.</div>
+<div class="contoh">Hanya uji coba. Stok tidak berubah. Versi 4.</div>
 <main>
 
 <section id="atur" hidden>
@@ -79,9 +80,9 @@ h2{font-size:18px;margin:28px 0 4px}
 <section id="kamera" hidden>
   <div class="kamera"><video id="video" playsinline muted></video><i></i></div>
   <p id="petunjuk" role="status"></p>
+  <button class="t utama" id="ambilFoto">Ambil foto</button>
   <div class="dua"><button class="t" id="flash" aria-pressed="false" hidden>Nyalakan flash</button>
   <button class="t" id="batalKamera">Batal</button></div>
-  <button class="t" id="ketik">QR tidak terbaca</button>
 </section>
 
 <section id="isi" hidden>
@@ -10338,9 +10339,9 @@ function tutupKamera() {
   aliran = null;
   $('video').srcObject = null;
 }
-function petunjuk(teks, perlu) {
+function petunjuk(teks, gaya) {
   if ($('petunjuk').textContent !== teks) $('petunjuk').textContent = teks;
-  $('petunjuk').className = perlu ? 'perlu' : '';
+  $('petunjuk').className = gaya === true ? 'perlu' : gaya || '';
 }
 function gambarFlash() {
   $('flash').hidden = !adaFlash;
@@ -10364,7 +10365,12 @@ function cekFlash() {
   const bisa = !!(jalur && jalur.getCapabilities && jalur.getCapabilities().torch);
   if (bisa && !adaFlash) { adaFlash = true; gambarFlash(); if (flashNyala) aturFlash(true); }
 }
-async function bukaKamera() {
+let dapat = '';                                              // nomor dari QR yang terakhir terbaca
+const tampilDapat = () => petunjuk(dapat + ' terbaca', 'ok');
+async function bukaKamera(ingat) {
+  dapat = ingat === true ? palet : '';
+  $('ambilFoto').disabled = true;
+  $('ambilFoto').textContent = 'Ambil foto';
   buka('kamera');
   petunjuk('Membuka kamera…');
   adaFlash = false; gambarFlash();
@@ -10380,9 +10386,12 @@ async function bukaKamera() {
     petunjuk(e.name === 'NotAllowedError'
       ? 'Izin kamera ditolak. Ketuk ikon di kiri alamat web, izinkan Kamera, lalu coba lagi.'
       : 'Kamera tidak bisa dibuka (' + e.name + '). Ketik saja nomor paletnya.', true);
+    $('ambilFoto').textContent = 'Ketik nomor palet';
+    $('ambilFoto').disabled = false;
     return;
   }
-  petunjuk('Mundur sampai label dan barangnya terlihat.');
+  if (dapat) tampilDapat(); else petunjuk('Arahkan ke QR palet');
+  $('ambilFoto').disabled = false;
   const L = 600, kanvas = document.createElement('canvas'), k = kanvas.getContext('2d', { willReadFrequently: true });
   let gantiSetelah = Date.now() + 4000, dekat = false;
   const cari = () => {
@@ -10398,16 +10407,16 @@ async function bukaKamera() {
       const kode = jsQR(k.getImageData(0, 0, L, kanvas.height).data, L, kanvas.height, { inversionAttempts: 'dontInvert' });
       if (kode && kode.data) {
         const p = kode.data.trim().toUpperCase();
-        if (/^P-\d{4}$/.test(p)) { if (navigator.vibrate) navigator.vibrate(80); bukaIsi(p, jadiFoto()); return; }
-        petunjuk('Ini bukan QR palet.', true);
-        gantiSetelah = Date.now() + 2500;
-      } else if (Date.now() >= gantiSetelah) petunjuk('QR belum terbaca', true);
+        if (/^P-\d{4}$/.test(p)) {
+          if (p !== dapat) { dapat = p; tampilDapat(); if (navigator.vibrate) navigator.vibrate(80); }
+        } else if (!dapat) { petunjuk('Ini bukan QR palet.', true); gantiSetelah = Date.now() + 2500; }
+      } else if (!dapat && Date.now() >= gantiSetelah) petunjuk('QR belum terbaca', true);
     }
     setTimeout(cari, 60);
   };
   cari();
 }
-/* Satu gambar kamera, dipotong 3:4 persis seperti yang terlihat di layar. QR dibaca dari gambar ini juga. */
+/* Satu gambar kamera, dipotong 3:4 persis seperti yang terlihat di layar. */
 const bingkai = document.createElement('canvas');
 function ambilBingkai() {
   const v = $('video'), vw = v.videoWidth, vh = v.videoHeight;
@@ -10421,15 +10430,16 @@ const jadiFoto = () => bingkai.toDataURL('image/jpeg', 0.8);
 $('flash').onclick = () => aturFlash(!flashNyala);
 
 /* ---------- Isian ---------- */
-let palet = '', fotoIsi = '';
-function bukaIsi(p, f) {
+let palet = '', fotoIsi = '', mengulang = false;
+function bukaIsi(p, f, ingat) {
   palet = p; fotoIsi = f;
   $('kotakFoto').hidden = !f;
   if (f) $('gFoto').src = f;
   $('nPalet').textContent = p;
   $('paletPindai').hidden = !p;
   $('paletKetik').hidden = !!p;
-  $('iPalet').value = $('iJumlah').value = $('sIsi').textContent = '';
+  if (!ingat) $('iPalet').value = $('iJumlah').value = '';
+  $('sIsi').textContent = '';
   $('simpan').disabled = false;
   buka('isi');
   $(p ? 'iJumlah' : 'iPalet').focus();
@@ -10516,8 +10526,9 @@ function bukaAtur() {
 
 $('keAtur').onclick = bukaAtur;
 $('simpanAtur').onclick = simpanAtur;
-$('pindai').onclick = $('lagi').onclick = $('ulang').onclick = bukaKamera;
-$('ketik').onclick = () => bukaIsi('', ambilBingkai() ? jadiFoto() : '');
+$('pindai').onclick = $('lagi').onclick = () => { mengulang = false; bukaKamera(); };
+$('ulang').onclick = () => { mengulang = true; bukaKamera(true); };
+$('ambilFoto').onclick = () => bukaIsi(dapat, ambilBingkai() ? jadiFoto() : '', mengulang);
 $('batalAtur').onclick = $('batalKamera').onclick = $('batalIsi').onclick = $('selesai').onclick = () => buka('awal');
 $('simpan').onclick = simpan;
 $('iJumlah').onkeydown = e => { if (e.key === 'Enter') simpan(); };
