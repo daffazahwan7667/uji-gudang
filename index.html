@@ -50,12 +50,15 @@ li small{display:block;color:var(--abu);font-size:15px}
 .foto img{width:96px;height:128px;object-fit:cover;border-radius:10px;background:#000}
 .foto b{display:block}
 .foto .t{margin-top:8px;padding:10px 18px;min-height:48px;width:auto;font-size:18px}
+.putar::before{content:"";display:inline-block;width:.8em;height:.8em;margin-right:.5em;vertical-align:-.08em;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:putar .8s linear infinite}
+@keyframes putar{to{transform:rotate(1turn)}}
+@media (prefers-reduced-motion:reduce){.putar::before{animation-duration:3s}}
 h2{font-size:18px;margin:28px 0 4px}
 </style>
 </head>
 <body>
 <header><b id="namaHp">Uji Pindai Palet</b><button id="keAtur" hidden>Pengaturan</button></header>
-<div class="contoh">Hanya uji coba. Stok tidak berubah. Versi 4.</div>
+<div class="contoh">Hanya uji coba. Stok tidak berubah. Versi 5.</div>
 <main>
 
 <section id="atur" hidden>
@@ -72,7 +75,7 @@ h2{font-size:18px;margin:28px 0 4px}
 </section>
 
 <section id="awal" hidden>
-  <div class="pesan" id="antre" hidden><h1 id="antreJudul"></h1><p id="antreIsi"></p><button class="t" id="kirimUlang">Kirim sekarang</button></div>
+  <div class="pesan" id="antre" hidden><h1 id="antreJudul"></h1><p id="antreIsi"></p><button class="t" id="kirimUlang">Kirim semua</button></div>
   <button class="t utama besar" id="pindai">Pindai palet</button>
   <div id="riwayat" hidden><h2>Catatan terakhir di HP ini</h2><ul id="daftar"></ul></div>
 </section>
@@ -10257,7 +10260,12 @@ function gambar() {
   $('antre').hidden = !b.length;
   $('antreJudul').textContent = b.length + (b.every(c => c.terkirim) ? ' foto' : ' catatan') + ' belum terkirim';
   const gagal = b.find(c => c.pesan);
-  $('antreIsi').textContent = gagal ? 'Ditolak: ' + gagal.pesan : 'Aman tersimpan di HP ini. Terkirim sendiri saat ada sinyal dan halaman ini terbuka.';
+  $('antreIsi').textContent = gagal && !sedangKirim ? 'Ditolak: ' + gagal.pesan : sedangKirim ? 'Jangan tutup halaman ini.'
+    : gagalSinyal ? 'Sinyal belum ada. Akan dicoba lagi sendiri.'
+    : 'Aman tersimpan di HP ini. Terkirim sendiri saat ada sinyal dan halaman ini terbuka.';
+  $('kirimUlang').disabled = !!sedangKirim;
+  $('kirimUlang').classList.toggle('putar', !!sedangKirim);
+  $('kirimUlang').textContent = sedangKirim ? 'Mengirim…' : 'Kirim semua';
   $('riwayat').hidden = !catatan.length;
   $('daftar').replaceChildren(...catatan.slice(0, 10).map(c => {
     const li = document.createElement('li'), kiri = document.createElement('div'),
@@ -10266,7 +10274,8 @@ function gambar() {
     kecil.textContent = new Date(c.waktu).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     kiri.append(kecil);
     cap.className = 'cap' + (tuntas(c) ? '' : ' belum');
-    cap.textContent = tuntas(c) ? 'Terkirim' : c.terkirim ? 'Foto belum' : 'Belum terkirim';
+    if (sedangKirim && c === yangDikirim) cap.classList.add('putar');
+    cap.textContent = sedangKirim && c === yangDikirim ? 'Mengirim' : tuntas(c) ? 'Terkirim' : c.terkirim ? 'Foto belum' : 'Belum terkirim';
     li.append(kiri, cap);
     return li;
   }));
@@ -10282,7 +10291,8 @@ async function panggil(alamat, isi, detik = 25) {
     return JSON.parse(await r.text());
   } finally { clearTimeout(jam); }
 }
-let sedangKirim = null;
+let sedangKirim = null, yangDikirim = null, gagalSinyal = false;
+const segarkan = () => { if (!$('awal').hidden) gambar(); if (!$('hasil').hidden) gambarHasil(); };
 function kirimSemua() {
   if (sedangKirim) return sedangKirim;
   sedangKirim = (async () => {
@@ -10293,8 +10303,11 @@ function kirimSemua() {
         const b = belum().reverse().filter(x => !dilewati.has(x.nomor));
         return b.find(x => !x.terkirim) || b[0];
       };
-      let c;
+      let c, ulangi = 2;
       while (atur && (c = berikut())) {
+        yangDikirim = c;
+        segarkan();
+        const mulai = Date.now();
         try {
           let isi, kirimFoto = c.terkirim;
           if (kirimFoto) {
@@ -10311,18 +10324,21 @@ function kirimSemua() {
             if (!kirimFoto) c.susulan = true;
             if (j.cobaLagi) delete c.pesan; else c.pesan = j.pesan || 'jawaban tidak dikenal';
           }
+          gagalSinyal = false;
           simpanCatatan();
-          if (!$('hasil').hidden) gambarHasil();
         } catch (e) {
           belum().forEach(x => { if (!x.terkirim) x.susulan = true; });
           simpanCatatan();
+          // sinyal baru kembali sering gagal sekali: coba lagi sendiri, tanpa menunggu tombol ditekan
+          if (navigator.onLine && ulangi-- > 0 && Date.now() - mulai < 5000) { await new Promise(r => setTimeout(r, 2000)); continue; }
+          gagalSinyal = true;
           break;
         }
       }
     } finally {
       sedangKirim = null;
-      if (!$('awal').hidden) gambar();
-      if (!$('hasil').hidden) gambarHasil();
+      yangDikirim = null;
+      segarkan();
     }
   })();
   return sedangKirim;
@@ -10485,6 +10501,7 @@ function gambarHasil() {
   if (!c) return;
   const beres = tuntas(c);
   $('kotakHasil').className = 'pesan' + (beres ? ' ok' : '');
+  $('hJudul').classList.toggle('putar', !beres && !!c.mengirim);
   $('hJudul').textContent = beres ? 'Tersimpan di Sheets' : c.mengirim ? (c.terkirim ? 'Mengirim foto…' : 'Mengirim…') : c.terkirim ? 'Foto belum terkirim' : 'Tersimpan di HP';
   $('hIsi').textContent = beres ? (c.foto ? 'Catatan dan foto sudah masuk.' : 'Catatan sudah masuk, tanpa foto.')
     : c.pesan ? 'Ditolak: ' + c.pesan

@@ -1,5 +1,5 @@
 // Menyimpan halaman di HP supaya tetap terbuka saat sinyal putus.
-const NAMA = 'uji-gudang-4';
+const NAMA = 'uji-gudang-5';
 const BERKAS = ['./', './index.html'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(NAMA).then(c => c.addAll(BERKAS.map(b => new Request(b, { cache: 'reload' })))).then(() => self.skipWaiting()));
